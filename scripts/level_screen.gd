@@ -12,6 +12,7 @@ const Race = preload("res://scripts/race.gd")
 const PartGrid = preload("res://scripts/part_grid.gd")
 const TrackView = preload("res://scripts/track_view.gd")
 const Progress = preload("res://scripts/progress.gd")
+const WheelParticlesScript = preload("res://scripts/wheel_particles.gd")
 
 var level_index := 0
 var level: Dictionary = {}
@@ -23,6 +24,7 @@ var stats_grid: GridContainer
 var _stat_vals: Array = []
 var _stat_units: Array = []
 var track: TrackView = null
+var wheel_particles: WheelParticlesScript = null
 var hp_bar: ProgressBar
 var en_bar: ProgressBar
 var time_lbl: Label
@@ -192,6 +194,9 @@ func _build_track_box() -> Control:
 	track.set_level(level)
 	v.add_child(track)
 
+	wheel_particles = WheelParticlesScript.new()
+	track.add_child(wheel_particles)
+
 	var info := HBoxContainer.new()
 	info.add_theme_constant_override("separation", 12)
 	v.add_child(info)
@@ -288,6 +293,8 @@ func _on_run_pressed() -> void:
 	next_btn.visible = false
 	track.start_mission(_current_robot())
 	_set_msg("Робот в пути...", Data.C_TEXT)
+	if wheel_particles != null:
+		wheel_particles.emitting = false
 
 
 func _set_msg(text: String, color: Color) -> void:
@@ -295,16 +302,52 @@ func _set_msg(text: String, color: Color) -> void:
 	msg_lbl.add_theme_color_override("font_color", color)
 
 
+func _current_surface_kind(progress: float) -> String:
+	var segs: Array = level.get("seg", [])
+	if segs.is_empty():
+		return Data.ASPHALT
+	var total_len: float = Data.total(level)
+	if total_len <= 0.0:
+		return str(segs[0].get("k", Data.ASPHALT))
+	var target_dist: float = clampf(progress, 0.0, 1.0) * total_len
+	var acc: float = 0.0
+	for g in segs:
+		var seg_len: float = float(g.get("L", 0.0))
+		if target_dist <= acc + seg_len:
+			return str(g.get("k", Data.ASPHALT))
+		acc += seg_len
+	return str(segs[-1].get("k", Data.ASPHALT))
+
+
+func _sync_wheel_particles(raw_x: float, speed_x: float, active: bool) -> void:
+	if wheel_particles == null or track == null:
+		return
+	var total_len: float = Data.total(level)
+	var ratio: float = clampf(raw_x / total_len, 0.0, 1.0) if total_len > 0.0 else 0.0
+	var wheel_pos: Vector2 = track.global_position + Vector2(
+		track.size.x * ratio - 10.0,
+		track.size.y * 0.78
+	)
+	var kind: String = _current_surface_kind(ratio)
+	wheel_particles.update_wheel(wheel_pos, kind, speed_x, active)
+
+
 func _process(delta: float) -> void:
 	if race == null or race.finished:
+		if wheel_particles != null:
+			wheel_particles.emitting = false
 		return
+	_sync_wheel_particles(race.x, float(_current_robot().get("v", 0.0)), true)
 	race.step(minf(delta, 0.05) * Data.TIME_SCALE)
 	hp_bar.value = maxf(0.0, race.hp)
 	en_bar.value = maxf(0.0, race.en)
 	time_lbl.text = "%.1f" % race.t
 	track.progress_x = race.x
 	track.queue_redraw()
+	_sync_wheel_particles(race.x, float(_current_robot().get("v", 0.0)), true)
 	if race.finished:
+		if wheel_particles != null:
+			wheel_particles.emitting = false
 		track.finish_mission(race.success)
 		_set_msg(race.message, Data.C_OK if race.success else Data.C_BAD)
 		if race.success:

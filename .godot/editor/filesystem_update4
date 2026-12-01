@@ -1,6 +1,0 @@
-res://main.tscn
-res://scripts/level_screen.gd
-res://scripts/track_view.gd
-res://sprites/animation_robot.tscn
-res://scripts/robot.gd
-res://scripts/level_menu.gd
